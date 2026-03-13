@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Control de Despensa 🔔</title>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <style>
+        :root { --primary: #27ae60; --error: #e74c3c; --dark: #2c3e50; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f0f2f5; margin: 0; padding: 15px; color: var(--dark); }
+        .app-card { background: white; max-width: 450px; margin: auto; border-radius: 20px; box-shadow: 0 8px 20px rgba(0,0,0,0.1); overflow: hidden; }
+        .header { background: var(--dark); color: white; padding: 20px; text-align: center; }
+        .content { padding: 20px; }
+        
+        /* Botones */
+        .btn { border: none; width: 100%; padding: 16px; border-radius: 14px; font-size: 16px; font-weight: bold; cursor: pointer; margin-bottom: 10px; transition: 0.2s; }
+        .btn-scan { background: var(--primary); color: white; display: flex; align-items: center; justify-content: center; gap: 10px; }
+        .btn-notif { background: #f1c40f; color: black; font-size: 12px; width: auto; padding: 6px 12px; border-radius: 8px; margin-bottom: 10px; }
+        
+        /* Formulario de Registro */
+        .form-registro { background: #f8f9fa; border: 2px solid #e9ecef; padding: 15px; border-radius: 15px; margin-top: 15px; display: none; }
+        label { display: block; margin-top: 10px; font-weight: bold; font-size: 14px; color: #555; }
+        input { width: 100%; padding: 12px; margin: 5px 0 10px 0; border: 1px solid #ccc; border-radius: 10px; font-size: 16px; box-sizing: border-box; }
+        
+        /* Lista de Productos */
+        .product-item { background: white; border: 1px solid #eee; padding: 15px; border-radius: 15px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+        .vence-pronto { border-left: 8px solid var(--error); background: #fff5f5; }
+        .info b { display: block; font-size: 18px; text-transform: capitalize; color: #111; }
+        .info span { font-size: 14px; color: #666; }
+        .btn-del { background: #fee; color: var(--error); border: none; width: 40px; height: 40px; border-radius: 50%; font-size: 18px; cursor: pointer; }
+        #status-msg { font-size: 13px; color: #666; text-align: center; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="app-card">
+    <div class="header">
+        <h2 style="margin:0">📦 Mi Despensa</h2>
+        <button class="btn btn-notif" onclick="solicitarPermiso()">🔔 Activar Notificaciones</button>
+    </div>
+
+    <div class="content">
+        <input type="file" id="uploader" accept="image/*" capture="environment" style="display:none">
+        <button class="btn btn-scan" onclick="document.getElementById('uploader').click()">
+            📸 ESCANEAR / AÑADIR
+        </button>
+
+        <div id="status-msg">Toca arriba para registrar un producto</div>
+
+        <div id="formGuardar" class="form-registro">
+            <label>1. Nombre del producto:</label>
+            <input type="text" id="prodNombre" placeholder="Ej: Leche, Pasta, Carne...">
+            
+            <label>2. Fecha de Vencimiento:</label>
+            <input type="date" id="prodFecha">
+            
+            <button class="btn" style="background:var(--dark); color:white; margin-top:5px;" onclick="guardar()">💾 GUARDAR PRODUCTO</button>
+        </div>
+
+        <div id="listaItems" style="margin-top: 25px;"></div>
+    </div>
+</div>
+
+<script>
+    const uploader = document.getElementById('uploader');
+    const statusMsg = document.getElementById('status-msg');
+    const formGuardar = document.getElementById('formGuardar');
+
+    // Iniciar App: Limpia vencidos y muestra lista
+    window.onload = () => { 
+        limpiarVencidos(); 
+        revisarAvisos();
+        mostrar(); 
+    };
+
+    uploader.onchange = (e) => {
+        const file = e.target.files[0];
+        if(!file) return;
+
+        statusMsg.innerText = "IA analizando fecha... Verifica abajo.";
+        formGuardar.style.display = "block";
+        document.getElementById('prodNombre').focus(); // Foco automático en el nombre
+        
+        Tesseract.recognize(file, 'eng').then(({ data: { text } }) => {
+            // Buscador de fechas mejorado
+            const dateMatch = text.match(/\d{2}[/.-]\d{2}[/.-]\d{2,4}/);
+            if (dateMatch) {
+                const clean = dateMatch[0].replace(/\./g, '-').replace(/\//g, '-');
+                const p = clean.split('-');
+                if(p[2]?.length === 4) document.getElementById('prodFecha').value = `${p[2]}-${p[1]}-${p[0]}`;
+                else if(p[2]?.length === 2) document.getElementById('prodFecha').value = `20${p[2]}-${p[1]}-${p[0]}`;
+                statusMsg.innerText = "¡Fecha detectada! Ponle un nombre.";
+            } else {
+                statusMsg.innerText = "No vi la fecha. Ingrésala manualmente.";
+            }
+        });
+    };
+
+    function guardar() {
+        const nombre = document.getElementById('prodNombre').value.trim();
+        const fecha = document.getElementById('prodFecha').value;
+
+        if(!nombre || !fecha) return alert("Por favor, pon el nombre y la fecha.");
+
+        const productos = JSON.parse(localStorage.getItem('mis_productos') || "[]");
+        productos.push({ id: Date.now(), nombre, fecha });
+        localStorage.setItem('mis_productos', JSON.stringify(productos));
+        
+        formGuardar.style.display = "none";
+        document.getElementById('prodNombre').value = "";
+        document.getElementById('prodFecha').value = "";
+        statusMsg.innerText = "¡Guardado!";
+        mostrar();
+    }
+
+    function limpiarVencidos() {
+        let productos = JSON.parse(localStorage.getItem('mis_productos') || "[]");
+        const hoy = new Date(); hoy.setHours(0,0,0,0);
+        // Borra automáticamente los que ya vencieron antes de hoy
+        const vigentes = productos.filter(p => new Date(p.fecha + "T00:00:00") >= hoy);
+        localStorage.setItem('mis_productos', JSON.stringify(vigentes));
+    }
+
+    function revisarAvisos() {
+        const productos = JSON.parse(localStorage.getItem('mis_productos') || "[]");
+        const hoy = new Date(); hoy.setHours(0,0,0,0);
+        const limite = new Date(); limite.setDate(hoy.getDate() + 3);
+
+        productos.forEach(p => {
+            const f = new Date(p.fecha + "T00:00:00");
+            if (f <= limite && Notification.permission === "granted") {
+                new Notification("Vencimiento cerca", { body: `Tu '${p.nombre}' vence el ${p.fecha}.` });
+            }
+        });
+    }
+
+    function mostrar() {
+        const lista = document.getElementById('listaItems');
+        const productos = JSON.parse(localStorage.getItem('mis_productos') || "[]");
+        lista.innerHTML = "";
+        
+        productos.sort((a,b) => new Date(a.fecha) - new Date(b.fecha)).forEach(p => {
+            const fVenc = new Date(p.fecha + "T00:00:00");
+            const hoy = new Date(); hoy.setHours(0,0,0,0);
+            const limite = new Date(); limite.setDate(hoy.getDate() + 3);
+            const alerta = fVenc <= limite;
+
+            lista.innerHTML += `
+                <div class="product-item ${alerta ? 'vence-pronto' : ''}">
+                    <div class="info">
+                        <b>${p.nombre}</b>
+                        <span>Expira: ${p.fecha} ${alerta ? '⚠️' : ''}</span>
+                    </div>
+                    <button class="btn-del" onclick="borrar(${p.id})">✕</button>
+                </div>`;
+        });
+    }
+
+    function borrar(id) {
+        let p = JSON.parse(localStorage.getItem('mis_productos') || "[]");
+        localStorage.setItem('mis_productos', JSON.stringify(p.filter(x => x.id !== id)));
+        mostrar();
+    }
+
+    function solicitarPermiso() {
+        Notification.requestPermission().then(p => { if(p==='granted') alert("Notificaciones activadas."); });
+    }
+</script>
+</body>
+</html>
